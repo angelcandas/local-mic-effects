@@ -18,6 +18,7 @@ public:
         double seconds = 0.0;
         juce::int64 timelineStart = 0; // multitrack position of the first recorded sample
         bool droppedAudio = false; // the disk couldn't keep up and some audio was lost
+        bool interrupted = false;  // it ended by itself when the timeline stopped or jumped
     };
 
     Recorder();
@@ -38,8 +39,16 @@ public:
     // Audio thread. `output` has the channel count passed to prepare(); `dry` is mono
     // and may be null when no dry file is being written. `timelinePosition` is where
     // this block sits on the multitrack timeline; the first one is kept with the take.
+    //
+    // `transportPlaying`: whether the timeline is rolling. Once it has rolled, a take ends
+    // by itself when the timeline stops or jumps (a seek, a loop closing): what came after
+    // wouldn't line up with the music any more. wasInterrupted() then says so, and the
+    // message thread calls stop() to close the files.
     void write (const float* const* output, const float* dry, int numSamples,
-                juce::int64 timelinePosition = 0) noexcept;
+                juce::int64 timelinePosition = 0, bool transportPlaying = false) noexcept;
+
+    // The take ended by itself (see write()); stop() is still to be called.
+    bool wasInterrupted() const noexcept  { return interrupted.load(); }
 
     // Message thread. The most recent finished take (empty file if there's none yet).
     const Take& getLastTake() const noexcept { return last; }
@@ -65,6 +74,9 @@ private:
     std::atomic<juce::int64> samplesWritten { 0 };
     std::atomic<bool> dropped { false };
     std::atomic<juce::int64> firstPosition { 0 };
+    std::atomic<bool> interrupted { false };
+    bool rolled = false;            // audio thread: the timeline has played during this take
+    juce::int64 nextPosition = 0;   // audio thread: where the next block should sit
 
     Take current, last;
 

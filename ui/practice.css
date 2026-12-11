@@ -26,7 +26,7 @@ body.is-daw .practice-toggle, body.is-daw .practice {
 .practice-info { color: var(--muted); font-size: 11.5px; }
 .practice-voice { color: var(--muted); }
 .practice-guide { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11.5px; }
-.practice-guide input { width: 110px; accent-color: var(--accent); }
+.practice-guide input { width: 92px; accent-color: var(--accent); }
 .practice-guide-value { min-width: 34px; font-family: var(--mono); color: var(--text); }
 .practice-pass { display: flex; flex-direction: column; align-items: center; min-width: 64px; padding: 4px 10px;
                  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
@@ -294,3 +294,11 @@ body.is-daw .practice-toggle, body.is-daw .practice {
 @media (prefers-reduced-motion: reduce) {
   .practice *, .practice *::before, .practice *::after { animation: none !important; transition: none !important; }
 }
+
+/* The backing music's level, and the better-sounding copy of a key change. */
+.practice-backing input:disabled { opacity: 0.4; }
+.practice-quality { font-size: 11.5px; color: var(--accent); white-space: nowrap; }
+.practice-quality.is-best { color: var(--muted); }
+.practice-quality:disabled { color: var(--muted); cursor: default; }
+.practice-quality-always { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.practice-quality-always input { accent-color: var(--accent); }
