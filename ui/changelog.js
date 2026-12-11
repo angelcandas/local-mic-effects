@@ -1,6 +1,6 @@
 // Generated from CHANGELOG.md by scripts/changelog.py. Do not edit by hand.
 export const CHANGELOG = {
- "latest": 241,
+ "latest": 242,
  "days": [
   {
    "date": "2026-12-11",
@@ -9,7 +9,7 @@ export const CHANGELOG = {
      "title": "Practice has its own transport, a tidier top bar and a Takes drawer",
      "text": "Play, previous and next phrase, Loop phrase and Record now sit right under the notes, with a bar to click through the song and keys for all of it (arrows for phrases, P to loop, G for the guide, minus and plus for speed, T for takes). The top bar keeps only Key, Speed, Guide and Music; the rest moved into a Song menu and a settings button. Your recordings open in a Takes drawer to listen, review, mute or remove, so the notes keep their height however many takes you make.",
      "prs": [
-      241
+      242
      ]
     },
     {
