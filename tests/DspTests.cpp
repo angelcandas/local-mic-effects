@@ -9949,13 +9949,42 @@ namespace
                        && (bool) run ("liveNote", args ({ { "note", 60 }, { "velocity", 0 } }))["ok"], "liveNote plays notes");
         }
 
-        // Starting the app again reopens the last project.
+        // Starting the app again opens nothing by itself: the start screen lists the recent
+        // projects, and opening one (either kind) closes the other.
         {
             PluginProcessor again;
             again.prepareToPlay (sampleRate, blockSize);
             DawBridge reopened (again, settings, [] (const juce::Identifier&, const juce::var&) {}, [] { return (juce::int64) 0; });
-            check (again.getDawProject().getFolder() == legacy && again.isDawMode() && again.getDawProject().isAutosaving(),
-                   "the app reopens the last project in DAW mode, autosaving");
+            check (! again.getDawProject().isOpen() && ! again.isDawMode(), "the app starts in Live with no DAW project open");
+
+            juce::var result;
+            const auto call = [&] (const juce::String& command, const juce::var& arguments)
+            {
+                result = juce::var();
+                reopened.handle (command, arguments, [&] (juce::var v) { result = v; });
+                return result;
+            };
+
+            const auto listed = call ("projects", args ({}));
+            bool found = false;
+            for (const auto& r : *listed["recent"].getArray())
+                found = found || (r["type"].toString() == "daw" && r["path"].toString() == legacy.getFullPathName());
+            check (found, "the recent projects list the DAW project");
+
+            check ((bool) call ("openAny", args ({ { "path", legacy.getFullPathName() } }))["ok"]
+                       && again.getDawProject().getFolder() == legacy && again.isDawMode() && again.getDawProject().isAutosaving(),
+                   "opening a recent DAW project enters DAW mode, autosaving");
+
+            // A Live project: saved to a .micfxlive file, listed, and opening it closes the DAW project.
+            const auto liveFile = folder.getChildFile ("Warmup.micfxlive");
+            check ((bool) call ("openAny", args ({ { "path", liveFile.getFullPathName() } }))["ok"] == false, "a Live project that isn't there is refused");
+            juce::MemoryBlock state;
+            again.getStateInformation (state);
+            check (liveFile.replaceWithData (state.getData(), state.getSize()), "a Live project file can be written");
+            check ((bool) call ("openAny", args ({ { "path", liveFile.getFullPathName() } }))["ok"]
+                       && ! again.isDawMode() && ! again.getDawProject().isOpen(),
+                   "opening a Live project leaves the DAW and closes its project");
+            check (call ("session", args ({}))["liveProject"]["name"].toString() == "Warmup", "the session names the open Live project");
             again.getDawProject().close();
         }
 

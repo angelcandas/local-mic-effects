@@ -7,6 +7,8 @@ haven't seen yet. To add an entry for your change, see "Adding entries" in
 
 ## 2026-12-11
 
+- **Live and DAW are separate projects.** A Live project is your live sound (effects, scenes, macros), saved as a .micfxlive file; a DAW project is its own folder of tracks. One is open at a time: switching between Live and DAW opens a list of the other kind's recent projects and closes the current one. MicFX opens with a list of your recent projects, and the project name in the header brings it back. File > New, Open and Save now work on Live projects too. (#241)
+
 - **Practice: takes that end with the song, a Music level, better sound for every key change.** A recording now ends by itself when the song stops, when you jump to another place or a loop goes round, and a moment after the song's end in Practice, so a take always lines up with the music; what you had sung is kept. Practice has a Music slider next to Guide voice for the backing's level. Every change of key, even one semitone, offers the better-sounding copy, with a tick to always make it and a chip by the key that shows when it's ready. (#240)
 
 ## 2026-11-27

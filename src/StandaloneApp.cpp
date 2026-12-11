@@ -247,10 +247,12 @@ namespace
         static const std::vector<std::pair<const char*, std::vector<MenuItem>>> menus
         {
             { "File", {
-                { "new",       "New project",            "Ctrl+N",       true },
-                { "open",      "Open project...",        "Ctrl+O",       true },
-                { "save",      "Save",                   "Ctrl+S",       true },
-                { "saveAs",    "Save as...",             "Ctrl+Shift+S", true },
+                { "projects",  "Recent projects...",     "",             false },
+                { "", "", "", false },
+                { "new",       "New project",            "Ctrl+N",       false },
+                { "open",      "Open project...",        "Ctrl+O",       false },
+                { "save",      "Save",                   "Ctrl+S",       false },
+                { "saveAs",    "Save as...",             "Ctrl+Shift+S", false },
                 { "", "", "", false },
                 { "import",    "Import audio...",        "Ctrl+I",       true },
                 { "export",    "Export...",              "Ctrl+Shift+R", true },

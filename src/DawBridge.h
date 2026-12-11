@@ -164,6 +164,18 @@ private:
     void setMode (bool daw);
     void rememberProject();
     juce::var describeRecentProjects() const;
+
+    // Live projects: one .micfxlive file holding the Live sound (effects, scenes, macros,
+    // sing-along rows). DAW projects are .micfx folders. Only one of the two is open at a time.
+    void rememberRecent (const juce::File& file, bool isLive);
+    juce::var describeProjects() const;
+    juce::String saveLiveProject (const juce::File& file);
+    juce::var openLiveProject (const juce::File& file);
+    juce::var newLiveProject (const juce::File& file);
+    void autosaveLive();
+    void closeDawProject(); // closes the DAW project and empties the session (no saving)
+    juce::File liveFile;    // the open Live project, or none
+    int liveAutosaveTicks = 0;
     juce::var describeTemplates() const;
     void applyBuiltInTemplate (const daw::templates::Template&);
     juce::File getRecordingFolder() const;

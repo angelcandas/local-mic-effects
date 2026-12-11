@@ -1521,7 +1521,8 @@ class Tracks {
     if (!result?.ok) return recorderBar.setStatus(result?.error || "Couldn't open the session in the DAW.", "is-error");
     const count = result.tracks?.length ?? 0;
     recorderBar.setStatus(`Added ${count} track${count === 1 ? "" : "s"} to the DAW project.`);
-    document.querySelector('.topbar .mode-switch [data-mode="daw"]')?.click();
+    // The tracks went into a new, unsaved DAW session; the project is named when it is saved.
+    Juce.getNativeFunction("daw")("mode", { daw: true });
   }
 
   createRow(track) {

@@ -27,6 +27,7 @@ import { createDrawTool } from "./drawtool.js";
 import { drawClipEnvelope, pressClipEnvelope } from "./clipenvelope.js";
 import { createClipEditor, createRhythmPanel, drawWarpMarkers, savedQuantizeArgs, toSource } from "./rhythm.js";
 import { createKeyDialog, createKeymap } from "./keymap.js";
+import { createProjects } from "./projects.js";
 import { canPasteWarpTabs, copyWarpTabs, pastedWarpTabs } from "./warptool.js";
 import { alignArgs, alignToLead, defaultLead, leadCandidates } from "./voicealign.js";
 import { ARC_END, ARC_START, arcPath, clamp, formatDuration, formatValue, html, IS_MAC, keyText, polar, releaseFocus, svg } from "./widgets.js";
@@ -7700,40 +7701,15 @@ export function initDaw() {
   const backdrop = document.querySelector(".confirm-backdrop");
   let sessionState = null;
 
-  // Asks before leaving one mode for the other; resolves true on "Switch".
-  const confirmSwitch = (toDaw) => new Promise((resolve) => {
-    const recording = screen.status?.recording;
-    backdrop.querySelector("h2").textContent = toDaw ? "Switch to MicFX DAW?" : "Switch to MicFX Live?";
-    backdrop.querySelector(".confirm-text").textContent = (toDaw
-      ? "The multitrack recorder takes over the window. Your live effects keep their settings."
-      : "Back to the live effects chain. The DAW project stays open and its tracks stay listed in Live.")
-      + (recording ? " A recording is in progress; switching stops it." : "");
-    const ok = backdrop.querySelector(".confirm-ok"), stay = backdrop.querySelector(".confirm-stay");
-    ok.textContent = toDaw ? "Switch to DAW" : "Switch to Live";
-    const done = (value) => {
-      backdrop.hidden = true;
-      ok.removeEventListener("click", yes); stay.removeEventListener("click", no);
-      backdrop.removeEventListener("click", away); document.removeEventListener("keydown", key, true);
-      resolve(value);
-    };
-    const yes = () => done(true), no = () => done(false);
-    const away = (event) => { if (event.target === backdrop) done(false); };
-    const key = (event) => {
-      if (event.key === "Escape") { event.stopPropagation(); done(false); }
-      else if (event.key === "Enter") { event.stopPropagation(); event.preventDefault(); done(true); }
-    };
-    ok.addEventListener("click", yes); stay.addEventListener("click", no);
-    backdrop.addEventListener("click", away); document.addEventListener("keydown", key, true);
-    backdrop.hidden = false;
-    ok.focus();
-  });
-  // Switching is instant, as in Live's Tab or FL's Pattern/Song switch: it only asks when
-  // a recording (DAW, sing-along or looper) would be stopped by it.
+  // A recording (DAW, sing-along or looper) is stopped by moving to another project.
   const recordingNow = () => Boolean(screen.status?.recording)
     || Boolean(document.querySelector(".studio.is-recording, .looper[data-state=recording], .looper[data-state=closing], .looper[data-state=overdubbing]"));
+  // Switching closes this project and opens one of the other kind: the start screen lists
+  // the recent projects of that kind (and asks to save first). Cancelling stays put.
+  const projects = createProjects({ isDaw: () => screen.active, session: () => sessionState, recording: recordingNow });
   const requestMode = async (toDaw) => {
     if (toDaw === screen.active) return;
-    if (!recordingNow() || await confirmSwitch(toDaw)) daw("mode", { daw: toDaw });
+    projects.switchTo(toDaw);
   };
 
   const renderLiveTracks = () => {
@@ -7786,9 +7762,12 @@ export function initDaw() {
     // The active project's name sits in the top bar in both modes.
     const project = session.project;
     projectLine.hidden = !session.available;
-    projectLine.querySelector(".app-project-label").textContent = session.available ? project.name : "Live voice processor";
-    projectLine.querySelector(".dirty").textContent = session.available && project.dirty ? "•" : "";
-    projectLine.title = project?.open ? project.path : "Not saved yet. Save to keep your work in a project folder.";
+    const live = session.liveProject;
+    projectLine.querySelector(".app-project-label").textContent = !session.available ? "Live voice processor"
+      : isDaw ? project.name : live?.open ? live.name : "Untitled live sound";
+    projectLine.querySelector(".dirty").textContent = session.available && isDaw && project.dirty ? "•" : "";
+    projectLine.title = isDaw ? (project?.open ? project.path : "Not saved yet. Save to keep your work in a project folder.")
+      : live?.open ? `${live.path}\nClick to switch project` : "Not in a project yet. Click to open or start one.";
     sessionState = session;
     renderLiveTracks();
     root.hidden = !isDaw;
@@ -7801,9 +7780,23 @@ export function initDaw() {
 
   document.addEventListener("daw-session", (event) => applyMode(event.detail));
 
+  // The project's name in the header opens the list of recent projects (Live and DAW).
+  projectLine.addEventListener("click", () => { if (sessionState?.available) projects.show(); });
+  // File menu and keys on the Live screen: Live projects.
+  document.addEventListener("keydown", (event) => {
+    if (screen.active || !sessionState?.available || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (event.target.closest?.("input, textarea, select, [contenteditable]")) return;
+    const command = { n: "new", o: "open", s: event.shiftKey ? "saveAs" : "save" }[event.key.toLowerCase()];
+    if (!command) return;
+    event.preventDefault();
+    projects.liveCommand(command);
+  });
+
   // The app's menu bar (standalone only) sends the same commands as the buttons and keys.
   window.__JUCE__.backend.addEventListener("appMenu", (action) => {
-    if (action === "mode:live" || action === "mode:daw") requestMode(action === "mode:daw");
+    if (action === "projects") projects.show();
+    else if (!screen.active && ["new", "open", "save", "saveAs"].includes(action)) projects.liveCommand(action);
+    else if (action === "mode:live" || action === "mode:daw") requestMode(action === "mode:daw");
     else if (action === "shortcuts" && !screen.active) document.dispatchEvent(new CustomEvent("micfx:liveKeys"));
     else if (action === "settings") document.dispatchEvent(new CustomEvent("micfx:settings"));
     else if (action === "whatsNew" || action === "changelog") document.dispatchEvent(new CustomEvent(`micfx:${action}`));
@@ -7834,5 +7827,10 @@ export function initDaw() {
     }
   });
   nativeWindow("state").then(applyWindow);
-  nativeDaw("session", {}).then((session) => session && screen.onSession(session));
+  // At launch: the recent projects, Live and DAW, to open or to start a new one.
+  nativeDaw("session", {}).then((session) => {
+    if (!session) return;
+    screen.onSession(session);
+    if (session.available) projects.show(null, { launch: true });
+  });
 }

@@ -500,16 +500,12 @@ DawBridge::DawBridge (PluginProcessor& p, juce::PropertiesFile& s, Emit e, std::
         startMcpServer();
     }
 
-    // Pick up where the app left off: the mode, and the last project if none is open.
+    // The app starts in Live, with no DAW project open: the page shows the recent projects
+    // (Live and DAW) to pick from. The Live sound is the one the app left off with, and
+    // belongs to the Live project that was open.
     if (isAvailable())
-    {
-        if (! project.isOpen())
-            if (const juce::File last (settings.getValue ("dawProject")); daw::Project::isProjectFolder (last))
-                project.open (last);
-
-        if (settings.getBoolValue ("dawMode", false))
-            setMode (true);
-    }
+        if (const juce::File last (settings.getValue ("liveProject")); last.existsAsFile())
+            liveFile = last;
 
     engine.setMetronomeVolume ((float) settings.getDoubleValue ("dawClickVolume", 1.0));
     engine.setPunch (settings.getBoolValue ("dawPunch", false));
@@ -527,6 +523,8 @@ DawBridge::DawBridge (PluginProcessor& p, juce::PropertiesFile& s, Emit e, std::
 
 DawBridge::~DawBridge()
 {
+    if (isAvailable())
+        autosaveLive(); // quitting keeps the Live project
     *alive = false;
     mcpServer.reset(); // first: its connections may be waiting for the message thread
     McpServer::removeDiscoveryFile();
@@ -590,12 +588,145 @@ void DawBridge::setMode (bool daw)
         edit.getUndoManager().clearUndoHistory();
     }
 
+    if (daw && ! processor.isDawMode())
+        autosaveLive(); // leaving Live keeps its project as it is
+    if (! daw && processor.isDawMode())
+        closeDawProject(); // Live and DAW projects are separate: leaving the DAW closes its project
+
     if (! daw)
         engine.stop();
 
     processor.setDawMode (daw);
     settings.setValue ("dawMode", daw);
     sessionChanged = true;
+}
+
+void DawBridge::closeDawProject()
+{
+    engine.stop();
+    project.close();
+    daw::Edit fresh;
+    edit.replaceState (fresh.getState());
+    edit.getUndoManager().clearUndoHistory();
+    peakCache.clear();
+    settings.setValue ("dawProject", juce::String());
+    sessionChanged = true;
+}
+
+//==============================================================================
+// Live projects.
+namespace
+{
+    constexpr const char* liveExtension = ".micfxlive";
+    constexpr int maxRecentProjects = 12;
+}
+
+juce::String DawBridge::saveLiveProject (const juce::File& requested)
+{
+    const auto file = requested.hasFileExtension ("micfxlive") ? requested : requested.withFileExtension (liveExtension);
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+
+    if (! file.getParentDirectory().createDirectory())
+        return "Couldn't make the folder for " + file.getFileName() + ".";
+
+    juce::TemporaryFile temp (file);
+    if (! temp.getFile().replaceWithData (state.getData(), state.getSize()) || ! temp.overwriteTargetFileWithTemporary())
+        return "Couldn't write " + file.getFileName() + ".";
+
+    liveFile = file;
+    settings.setValue ("liveProject", file.getFullPathName());
+    rememberRecent (file, true);
+    sessionChanged = true;
+    return {};
+}
+
+juce::var DawBridge::openLiveProject (const juce::File& file)
+{
+    juce::MemoryBlock state;
+    if (! file.existsAsFile() || ! file.loadFileAsData (state)
+        || juce::AudioProcessor::getXmlFromBinary (state.getData(), (int) state.getSize()) == nullptr)
+        return error (file.getFileName() + " isn't a MicFX Live project.");
+
+    if (processor.isDawMode())
+        closeDawProject();
+    else if (liveFile != file)
+        autosaveLive();
+
+    setMode (false);
+    processor.setStateInformation (state.getData(), (int) state.getSize());
+    liveFile = file;
+    settings.setValue ("liveProject", file.getFullPathName());
+    rememberRecent (file, true);
+    sessionChanged = true;
+    return error ({});
+}
+
+juce::var DawBridge::newLiveProject (const juce::File& requested)
+{
+    const auto file = requested.hasFileExtension ("micfxlive") ? requested : requested.withFileExtension (liveExtension);
+    if (processor.isDawMode())
+        closeDawProject();
+    else
+        autosaveLive();
+
+    setMode (false);
+    processor.setCurrentProgram (0); // a fresh Live sound: the first preset
+    const auto result = saveLiveProject (file);
+    return error (result);
+}
+
+// Every ~20 s, and when leaving Live or quitting: the Live project is kept as it is.
+void DawBridge::autosaveLive()
+{
+    if (liveFile == juce::File() || processor.isDawMode())
+        return;
+
+    if (const auto result = saveLiveProject (liveFile); result.isNotEmpty())
+        juce::Logger::writeToLog ("[MicFX] " + result);
+}
+
+void DawBridge::rememberRecent (const juce::File& file, bool isLive)
+{
+    const auto line = juce::String (isLive ? "live" : "daw") + "\t" + file.getFullPathName();
+    auto recent = juce::StringArray::fromLines (settings.getValue ("recentProjects"));
+    recent.removeEmptyStrings();
+    recent.removeString (line);
+    recent.insert (0, line);
+    recent.removeRange (maxRecentProjects, recent.size());
+    settings.setValue ("recentProjects", recent.joinIntoString ("\n"));
+}
+
+// The start screen: { recent: [{ type: "live" | "daw", name, path }], current: { type, name, path } }.
+juce::var DawBridge::describeProjects() const
+{
+    auto recent = juce::StringArray::fromLines (settings.getValue ("recentProjects"));
+    if (recent.isEmpty()) // from before Live projects: the DAW's list
+        for (const auto& path : juce::StringArray::fromLines (settings.getValue ("dawRecentProjects")))
+            recent.add ("daw\t" + path);
+
+    juce::Array<juce::var> list;
+    const auto currentPath = processor.isDawMode() ? project.getFolder().getFullPathName() : liveFile.getFullPathName();
+
+    for (const auto& line : recent)
+    {
+        const auto isLive = line.upToFirstOccurrenceOf ("\t", false, false) == "live";
+        const juce::File file (line.fromFirstOccurrenceOf ("\t", false, false));
+        if (file == juce::File() || (isLive ? ! file.existsAsFile() : ! daw::Project::isProjectFolder (file)))
+            continue;
+
+        list.add (object ({ { "type", isLive ? "live" : "daw" }, { "name", file.getFileNameWithoutExtension() },
+                            { "path", file.getFullPathName() }, { "current", file.getFullPathName() == currentPath },
+                            { "modified", (double) file.getLastModificationTime().toMilliseconds() } }));
+    }
+
+    const auto isDaw = processor.isDawMode();
+    return object ({ { "recent", list },
+                     { "current", object ({ { "type", isDaw ? "daw" : "live" },
+                                            { "name", isDaw ? (project.isOpen() ? project.getName() : juce::String ("Untitled"))
+                                                            : (liveFile != juce::File() ? liveFile.getFileNameWithoutExtension() : juce::String ("Untitled")) },
+                                            { "path", currentPath },
+                                            { "open", isDaw ? project.isOpen() : liveFile != juce::File() } }) } });
 }
 
 void DawBridge::rememberProject()
@@ -612,6 +743,7 @@ void DawBridge::rememberProject()
     recent.removeEmptyStrings();
     recent.removeRange (8, recent.size());
     settings.setValue ("dawRecentProjects", recent.joinIntoString ("\n"));
+    rememberRecent (project.getFolder(), false);
 }
 
 juce::var DawBridge::describeRecentProjects() const
@@ -1132,6 +1264,8 @@ juce::var DawBridge::describeSession()
                                { "path", project.getFolder().getFullPathName() }, { "dirty", project.hasUnsavedChanges() },
                                { "recoverable", project.getRecoverableBackup().getFileName() },
                                { "missing", project.getMissingFiles().size() } }) },
+        { "liveProject", object ({ { "open", liveFile != juce::File() }, { "path", liveFile.getFullPathName() },
+                                   { "name", liveFile != juce::File() ? liveFile.getFileNameWithoutExtension() : juce::String ("Untitled") } }) },
         { "tempo", edit.getTempo() },
         { "tempoMap", describeTempo (edit.getTempoMap()) },
         { "beatsPerBar", edit.getBeatsPerBar() },
@@ -1640,6 +1774,9 @@ void DawBridge::tick()
 {
     updateInstrumentWindows();
     watchPluginParameters();
+
+    if (liveFile != juce::File() && ! processor.isDawMode() && ++liveAutosaveTicks % 600 == 0) // every 20 s
+        autosaveLive();
     automationRecorder.update ((double) engine.getPosition() / juce::jmax (1.0, engine.getSampleRate()), engine.isPlaying());
 
     if (auto& host = processor.getPluginHost(); host.isScanning() && ++scanTicks % 10 == 0)
@@ -2030,8 +2167,12 @@ juce::var DawBridge::openProject (const juce::File& picked)
         return error (picked.getFileName() + " isn't a MicFX project. Pick a .micfx folder, or the project.xml inside it.");
 
     engine.stop();
+    if (! processor.isDawMode())
+        autosaveLive();
     const auto result = project.open (folder);
     peakCache.clear();
+    if (result.isEmpty())
+        setMode (true);
     rememberProject();
     sessionChanged = true;
     return error (result);
@@ -7932,12 +8073,67 @@ void DawBridge::handle (const juce::String& command, const juce::var& args, Comp
             return;
         }
 
-        engine.stop();
-        const auto result = project.open (folder);
-        peakCache.clear();
-        rememberProject();
-        sessionChanged = true;
-        complete (error (result));
+        complete (openProject (folder));
+        return;
+    }
+
+    // The start screen (ui/projects.js). "projects": the recent Live and DAW projects.
+    if (command == "projects")
+    {
+        complete (describeProjects());
+        return;
+    }
+
+    // "openAny" { path }: a recent project of either type.
+    if (command == "openAny")
+    {
+        const juce::File file (args["path"].toString());
+        if (file.hasFileExtension ("micfxlive"))
+            complete (file.existsAsFile() ? openLiveProject (file) : error ("That project isn't there any more."));
+        else
+            complete (openProject (file));
+        return;
+    }
+
+    // "browseProject" { type? }: pick a project file or folder of either type.
+    if (command == "browseProject")
+    {
+        const auto type = args["type"].toString();
+        const auto start = type == "live" ? documents.getChildFile ("MicFX Live") : projectsFolder;
+        start.createDirectory();
+        withChooser ("Open project", start, type == "live" ? "*.micfxlive" : type == "daw" ? "*.micfx;*.xml" : "*.micfxlive;*.micfx;*.xml",
+                     (int) Flags::openMode | (int) Flags::canSelectFiles | (type == "live" ? 0 : (int) Flags::canSelectDirectories),
+                     [this] (const juce::File& picked)
+                     {
+                         return picked.hasFileExtension ("micfxlive") ? openLiveProject (picked) : openProject (picked);
+                     }, complete);
+        return;
+    }
+
+    // "newLive": asks where to keep the project, then starts a fresh Live sound in it.
+    if (command == "newLive")
+    {
+        const auto liveFolder = documents.getChildFile ("MicFX Live");
+        liveFolder.createDirectory();
+        withChooser ("New Live project", liveFolder.getChildFile ("New Live Song"), "*.micfxlive", Flags::saveMode | Flags::canSelectFiles,
+                     [this] (const juce::File& file) { return newLiveProject (file); }, complete);
+        return;
+    }
+
+    // "saveLive" / "saveLiveAs": the Live project (Save asks where when it has none yet).
+    if (command == "saveLive" || command == "saveLiveAs")
+    {
+        if (command == "saveLive" && liveFile != juce::File())
+        {
+            complete (error (saveLiveProject (liveFile)));
+            return;
+        }
+
+        const auto liveFolder = documents.getChildFile ("MicFX Live");
+        liveFolder.createDirectory();
+        withChooser ("Save Live project", liveFile != juce::File() ? liveFile : liveFolder.getChildFile ("New Live Song"), "*.micfxlive",
+                     Flags::saveMode | Flags::canSelectFiles,
+                     [this] (const juce::File& file) { return error (saveLiveProject (file)); }, complete);
         return;
     }
 

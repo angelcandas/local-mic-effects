@@ -95,6 +95,8 @@ juce_add_binary_data(MicFX_WebUI
         ui/whatsnew.js
         ui/changelog.js
         ui/practice.css
+        ui/projects.js
+        ui/projects.css
         libs/JUCE/modules/juce_gui_extra/native/typescript/webview-interop/dist/index.js)
 
 # The MicFX instruments (Grand, Nova, ...): built into the app for MIDI tracks, and each

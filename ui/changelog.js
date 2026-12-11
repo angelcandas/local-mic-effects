@@ -1,10 +1,17 @@
 // Generated from CHANGELOG.md by scripts/changelog.py. Do not edit by hand.
 export const CHANGELOG = {
- "latest": 240,
+ "latest": 241,
  "days": [
   {
    "date": "2026-12-11",
    "entries": [
+    {
+     "title": "Live and DAW are separate projects",
+     "text": "A Live project is your live sound (effects, scenes, macros), saved as a .micfxlive file; a DAW project is its own folder of tracks. One is open at a time: switching between Live and DAW opens a list of the other kind's recent projects and closes the current one. MicFX opens with a list of your recent projects, and the project name in the header brings it back. File > New, Open and Save now work on Live projects too.",
+     "prs": [
+      241
+     ]
+    },
     {
      "title": "Practice: takes that end with the song, a Music level, better sound for every key change",
      "text": "A recording now ends by itself when the song stops, when you jump to another place or a loop goes round, and a moment after the song's end in Practice, so a take always lines up with the music; what you had sung is kept. Practice has a Music slider next to Guide voice for the backing's level. Every change of key, even one semitone, offers the better-sounding copy, with a tick to always make it and a chip by the key that shows when it's ready.",
