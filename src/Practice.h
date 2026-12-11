@@ -299,6 +299,7 @@ private:
     void applyMutes();
     double getOriginalTime() const;      // where the playhead is, in the song as it is
     juce::var describeShift() const;
+    double getSongSeconds() const;
     juce::var describeLyrics() const;
     juce::var describeAnnotations() const;
     juce::var describeLabelLibrary() const;

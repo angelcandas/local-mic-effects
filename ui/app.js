@@ -1652,7 +1652,7 @@ const tracks = new Tracks(document.querySelector(".studio"));
 
 const practiceView = new PracticeView({ section: document.querySelector(".practice"),
                                         toggle: document.querySelector(".practice-toggle"),
-                                        workspace: document.querySelector(".workspace") });
+                                        workspace: document.querySelector(".workspace"), recorder: recorderBar });
 
 const loopPanel = new LoopPanel(document.querySelector(".looper"), document.querySelector(".loop-toggle:not(.inst-toggle-chip)"));
 const instrumentsPanel = new LiveInstrumentsPanel(document.querySelector(".live-instruments"), document.querySelector(".inst-toggle-chip"));
@@ -1687,6 +1687,7 @@ window.__JUCE__.backend.addEventListener("meters", (status) => {
   computerAudioPanel.setReading(status.computer);
   instrumentsPanel.setReadings(status.instruments);
   tracks.update(status.transport);
+  practiceView.onTransport(status.transport, status.recording);
   setlistPanel.followPosition(status.transport?.position);
   if (status.looper) loopPanel.update(status.looper);
   midiLearn.update(status.midi);
@@ -1767,7 +1768,9 @@ new SoundCheckPanel(document.querySelector(".sound-check"));
 const LIVE_KEYS = [["Space", "Play / pause the backing track"], ["R", "Record"], ["Ctrl+← / →", "Previous / next preset"],
                    ["1 – 9", "Load favourite preset 1 to 9 (star presets in the preset menu)"],
                    ["Ctrl+Z / Ctrl+Shift+Z", "Undo / redo any change to the sound (presets, knobs, scenes, resets)"], ["M", "Mute output (panic)"],
-                   ["Hold D", "Hear your voice without effects"], ...LOOPER_KEYS, ...SCENE_KEYS, ...SETLIST_KEYS, ["?", "This list"], ["F1", "The user manual"], ["Ctrl+,", "Settings"], ["Esc", "Close"]];
+                   ["Hold D", "Hear your voice without effects"], ...LOOPER_KEYS, ...SCENE_KEYS, ...SETLIST_KEYS,
+                   ["← / →", "Practice: previous / next phrase"], ["Home", "Practice: from the top"], ["P", "Practice: loop the phrase at the playhead"],
+                   ["G", "Practice: guide voice on / off"], ["− / +", "Practice: slower / faster"], ["T", "Practice: your takes"], ["?", "This list"], ["F1", "The user manual"], ["Ctrl+,", "Settings"], ["Esc", "Close"]];
 function toggleLiveKeys(show) {
   let overlay = document.querySelector(".live-keys");
   if (!overlay) {
