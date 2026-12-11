@@ -26,6 +26,7 @@ const SECONDS_SHOWN = 9;
 const PLAYHEAD = 0.28; // where "now" sits across the lane
 const TRAIL_SECONDS = 12;
 const BIG_JUMP = 4; // semitones from the original: the live change starts to lose the voice's character
+const KEY_CHANGED = 0.004; // semitones: any key change (a few cents count) can have the better-sounding copy
 
 const SPEEDS = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 const nearestSpeed = (speed) => SPEEDS.reduce((a, b) => (Math.abs(b - speed) < Math.abs(a - speed) ? b : a));
@@ -165,6 +166,19 @@ export class PracticeView {
     });
     guide.append(html("span", "", "Guide voice"), this.guideSlider, this.guideValue);
 
+    // The music under you (the song without its voice).
+    const backing = html("label", "practice-guide practice-backing");
+    backing.title = "How loud the backing music plays (the song without its voice)";
+    this.backingSlider = Object.assign(document.createElement("input"), { type: "range", min: 0, max: 150, step: 1, value: 100 });
+    this.backingValue = html("span", "practice-guide-value", "100%");
+    this.backingSlider.addEventListener("input", () => {
+      const level = Number(this.backingSlider.value) / 100;
+      this.backingValue.textContent = level <= 0 ? "Off" : `${Math.round(level * 100)}%`;
+      practice("backing", { level });
+    });
+    this.backingSlider.addEventListener("dblclick", () => { this.backingSlider.value = "100"; this.backingSlider.dispatchEvent(new Event("input")); });
+    backing.append(html("span", "", "Music"), this.backingSlider, this.backingValue);
+
     // Moves the notes against the sound, for a setup whose latency isn't reported right.
     const sync = html("label", "practice-guide practice-sync");
     sync.title = "If the notes reach the line before or after you hear them, nudge them here (ms; positive = later)";
@@ -192,7 +206,16 @@ export class PracticeView {
     this.centsSelect = select(Array.from({ length: 11 }, (_, i) => (i - 5) * 10).map((c) => [c, c === 0 ? "0 ¢" : `${c > 0 ? "+" : "−"}${Math.abs(c)} ¢`]), 0);
     this.keySelect.addEventListener("change", () => this.onSpeedChange());
     this.centsSelect.addEventListener("change", () => this.onSpeedChange());
-    keyLabel.append(html("span", "", "Key"), this.keySelect, this.centsSelect);
+    // The better-sounding copy of a key change: offered for every change (see askQuality), and here afterwards.
+    this.qualityMode = "ask"; // or "always": made without asking
+    Juce.getNativeFunction("uiPref")("practiceQuality").then((v) => { if (v === "always") this.qualityMode = "always"; }).catch(() => {});
+    this.qualityButton = Object.assign(html("button", "text-button practice-quality", "Better sound"), { type: "button" });
+    this.qualityButton.hidden = true;
+    this.qualityButton.addEventListener("click", () => {
+      if (this.qualityState === "live") practice("quality");
+      else if (this.qualityState === "best") this.askQuality(true);
+    });
+    keyLabel.append(html("span", "", "Key"), this.keySelect, this.centsSelect, this.qualityButton);
 
     const restart = Object.assign(html("button", "tool practice-restart", "From the top"), { type: "button", title: "Back to the start and play" });
     restart.addEventListener("click", () => this.startFromTop());
@@ -235,7 +258,7 @@ export class PracticeView {
                                     { type: "button", title: "Leave Practice and go back to the Live view (Esc)" });
     this.exitButton.addEventListener("click", () => this.show(false));
 
-    bar.append(title, this.openButton, this.voiceButton, this.libraryButton, this.lyricsButton, this.labelsButton, this.notesButton, guide, sync, speedLabel, keyLabel, countLabel, restart, this.reportButton, this.reviewButton, this.passLabel, this.exitButton);
+    bar.append(title, this.openButton, this.voiceButton, this.libraryButton, this.lyricsButton, this.labelsButton, this.notesButton, guide, backing, sync, speedLabel, keyLabel, countLabel, restart, this.reportButton, this.reviewButton, this.passLabel, this.exitButton);
 
     // Songs prepared before.
     this.library = html("div", "practice-library");
@@ -349,39 +372,74 @@ export class PracticeView {
     s.append(bar, this.library, this.lyricsEditor, this.loopBar, this.progress, this.stage, this.karaoke, this.sectionStrip, this.phraseStrip, this.message, this.overlay);
   }
 
-  onSpeedChange() {
+  async onSpeedChange() {
     this.loopSpeed = Number(this.speedSelect.value);
     this.loopKey = Number(this.keySelect.value) + Number(this.centsSelect.value) / 100;
+    const key = this.loopKey;
     // The whole song changes (heard as soon as the part at the playhead is ready); a loop
     // playing now is rendered again to match.
-    practice("speed", { speed: this.loopSpeed, semitones: this.loopKey });
+    const changed = practice("speed", { speed: this.loopSpeed, semitones: key });
     if (this.song?.loop) this.relooped();
-    // A big jump in key: the live change moves the voice's character, so offer the better copy.
-    if (Math.abs(this.loopKey) >= BIG_JUMP && this.qualityAsked !== this.loopKey) {
-      this.qualityAsked = this.loopKey;
-      this.askQuality();
-    } else if (Math.abs(this.loopKey) < BIG_JUMP) this.qualityAsked = null;
+    // Any change of key: the live change moves the voice's character (more the further it goes), so offer
+    // the better copy every time, or make it straight away when that was asked for.
+    if (Math.abs(key) < KEY_CHANGED) return;
+    if (this.qualityMode === "always") {
+      try { await changed; } catch { return; }
+      if (this.loopKey === key) practice("quality");
+    } else this.askQuality();
   }
 
-  askQuality() {
-    const dialog = html("div", "practice-overlay");
+  // `settings`: opened from the "Best sound" chip, to change the "always" choice.
+  askQuality(settings = false) {
+    this.qualityDialog?.remove();
+    const dialog = this.qualityDialog = html("div", "practice-overlay practice-quality-dialog");
     dialog.setAttribute("role", "alertdialog");
     dialog.setAttribute("aria-modal", "true");
     const card = html("div", "practice-overlay-card");
-    const render = Object.assign(html("button", "tool is-accent", "Make it sound better"), { type: "button" });
+    const render = Object.assign(html("button", "tool is-accent", settings ? "Done" : "Make it sound better"), { type: "button" });
     const keep = Object.assign(html("button", "tool", "Keep the live version"), { type: "button" });
+    keep.hidden = settings;
+    const always = Object.assign(document.createElement("input"), { type: "checkbox", checked: this.qualityMode === "always" });
+    const alwaysLabel = html("label", "practice-quality-always");
+    alwaysLabel.append(always, html("span", "", "Always make the better version, without asking"));
     const buttons = html("div", "practice-overlay-buttons");
     buttons.append(keep, render);
-    card.append(html("strong", "practice-overlay-name", "Big key change"),
-                html("small", "practice-overlay-info", "It plays now, but the voice can sound thin or squeaky this far from the original. The better version keeps the voice's character; it takes a little while to prepare, and the live one keeps playing meanwhile. The next key or speed change goes back to live."),
-                buttons);
+    const big = Math.abs(this.loopKey) >= BIG_JUMP;
+    card.append(html("strong", "practice-overlay-name", settings ? "Key change quality" : big ? "Big key change" : "Key change"),
+                html("small", "practice-overlay-info", settings
+                  ? "The song plays in its new key at once (the live version), and a better-sounding copy that keeps the voice's character is prepared behind it."
+                  : `It plays now${big ? ", but the voice can sound thin or squeaky this far from the original" : ", with a quick live change that colours the voice a little"}. The better version keeps the voice's character; it takes a little while to prepare, and the live one keeps playing meanwhile.`),
+                alwaysLabel, buttons);
     dialog.append(card);
-    const close = () => dialog.remove();
-    keep.addEventListener("click", close);
-    render.addEventListener("click", () => { close(); practice("quality"); });
-    dialog.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); event.stopPropagation(); });
+    const close = () => {
+      dialog.remove();
+      if (this.qualityDialog === dialog) this.qualityDialog = null;
+      const mode = always.checked ? "always" : "ask";
+      if (mode !== this.qualityMode) {
+        this.qualityMode = mode;
+        Juce.getNativeFunction("uiPref")("practiceQuality", mode);
+      }
+    };
+    keep.addEventListener("click", () => { always.checked = false; close(); });
+    render.addEventListener("click", () => { close(); if (!settings) practice("quality"); });
+    dialog.addEventListener("keydown", (event) => { if (event.key === "Escape") { always.checked = this.qualityMode === "always"; close(); } event.stopPropagation(); });
     this.section.append(dialog);
     render.focus();
+  }
+
+  // The chip by the key: "Better sound" while the live change plays, then how the better copy is coming on.
+  updateQuality() {
+    const shift = this.song?.shift;
+    const keyed = Boolean(shift) && !this.song?.loop && Math.abs((shift.pending && shift.target ? shift.target : shift).semitones) >= KEY_CHANGED;
+    this.qualityState = !keyed ? "none" : shift.live ? "live" : shift.pending || shift.progress < 1 ? "preparing" : "best";
+    const button = this.qualityButton;
+    button.hidden = !keyed;
+    button.disabled = this.qualityState === "preparing";
+    button.classList.toggle("is-best", this.qualityState === "best");
+    button.textContent = { live: "Better sound", preparing: "Preparing…", best: "✓ Best sound" }[this.qualityState] ?? "";
+    button.title = { live: "The key change plays live, which colours the voice a little. Click to prepare the better-sounding copy",
+                     preparing: "The better-sounding copy is being prepared; the song keeps playing meanwhile",
+                     best: "This key plays from the better-sounding copy. Click to choose whether it's always made" }[this.qualityState] ?? "";
   }
 
   async toggleLibrary(on = this.library.hidden) {
@@ -564,6 +622,10 @@ export class PracticeView {
       this.guideSlider.value = String(Math.round(state.guideLevel * 100));
       this.guideValue.textContent = state.guideLevel <= 0 ? "Off" : `${Math.round(state.guideLevel * 100)}%`;
     }
+    if (typeof state.backingLevel === "number") {
+      this.backingSlider.value = String(Math.round(state.backingLevel * 100));
+      this.backingValue.textContent = state.backingLevel <= 0 ? "Off" : `${Math.round(state.backingLevel * 100)}%`;
+    }
     if (typeof state.visualSync === "number") {
       this.syncSlider.value = String(state.visualSync);
       this.syncValue.textContent = `${state.visualSync} ms`;
@@ -607,6 +669,8 @@ export class PracticeView {
     this.loopBar.hidden = !loop;
     this.section.classList.toggle("is-looping", Boolean(loop));
     this.speedSelect.disabled = this.keySelect.disabled = this.centsSelect.disabled = !this.song;
+    this.backingSlider.disabled = Boolean(this.song) && !this.song.hasBacking; // (a voice on its own has no music)
+    this.updateQuality();
     const heard = shift?.pending && shift.target ? shift.target : shift;
     this.loopSpeed = loop ? loop.speed : heard?.speed ?? 1;
     this.loopKey = loop ? loop.semitones : heard?.semitones ?? 0;
@@ -691,6 +755,7 @@ export class PracticeView {
   showShift(shift) {
     if (!shift) return;
     if (this.song) this.song.shift = shift;
+    this.updateQuality();
     const busy = shift.pending || shift.progress < 1;
     this.shifting = busy;
     this.progress.hidden = !busy;

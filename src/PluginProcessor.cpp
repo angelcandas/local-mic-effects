@@ -470,7 +470,7 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             }
 
             if (recording)
-                recorder.write (output.data(), dryInput.getReadPointer (0), length, timelinePosition + start);
+                recorder.write (output.data(), dryInput.getReadPointer (0), length, timelinePosition + start, playingBacking);
 
             if (capturing)
             {

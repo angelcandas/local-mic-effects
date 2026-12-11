@@ -88,9 +88,12 @@ juce::String Recorder::start (const juce::File& folder, bool includeDry, const j
     samplesWritten = 0;
     dropped = false;
     firstPosition = 0;
+    interrupted = false;
 
     {
         const juce::SpinLock::ScopedLockType lock (writerLock);
+        rolled = false;
+        nextPosition = 0;
         outputWriter = std::move (output);
         dryWriter = std::move (dry);
     }
@@ -120,18 +123,32 @@ Recorder::Take Recorder::stop()
 
     current.seconds = getSeconds();
     current.droppedAudio = dropped.load();
+    current.interrupted = interrupted.load();
     current.timelineStart = firstPosition.load();
     last = std::exchange (current, {});
     return last;
 }
 
 void Recorder::write (const float* const* output, const float* dry, int numSamples,
-                      juce::int64 timelinePosition) noexcept
+                      juce::int64 timelinePosition, bool transportPlaying) noexcept
 {
     const juce::SpinLock::ScopedTryLockType lock (writerLock);
 
-    if (! lock.isLocked() || outputWriter == nullptr)
+    if (! lock.isLocked() || outputWriter == nullptr || interrupted.load())
         return;
+
+    // The timeline stopped or jumped under a take that was following it: the take ends here.
+    if (rolled && (! transportPlaying || timelinePosition != nextPosition))
+    {
+        interrupted = true;
+        return;
+    }
+
+    if (transportPlaying)
+    {
+        rolled = true;
+        nextPosition = timelinePosition + numSamples;
+    }
 
     auto ok = outputWriter->write (output, numSamples);
 

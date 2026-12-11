@@ -1,7 +1,19 @@
 // Generated from CHANGELOG.md by scripts/changelog.py. Do not edit by hand.
 export const CHANGELOG = {
- "latest": 239,
+ "latest": 240,
  "days": [
+  {
+   "date": "2026-12-11",
+   "entries": [
+    {
+     "title": "Practice: takes that end with the song, a Music level, better sound for every key change",
+     "text": "A recording now ends by itself when the song stops, when you jump to another place or a loop goes round, and a moment after the song's end in Practice, so a take always lines up with the music; what you had sung is kept. Practice has a Music slider next to Guide voice for the backing's level. Every change of key, even one semitone, offers the better-sounding copy, with a tick to always make it and a chip by the key that shows when it's ready.",
+     "prs": [
+      240
+     ]
+    }
+   ]
+  },
   {
    "date": "2026-11-27",
    "entries": [

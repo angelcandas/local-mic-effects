@@ -57,6 +57,7 @@ public:
     //   "cancel"                   stops a preparation
     //   "view" { open }            the view opened or closed (follows the singer while open)
     //   "guide" { level }          the guide vocal's level (0..1.5 gain, 0 mutes it)
+    //   "backing" { level }        the backing music's level (0..1.5 gain), as "guide" does for the voice
     //   "sync" { ms }              moves the picture of the notes -200..200 ms against the sound (to match what you hear)
     //   "reset"                    forgets this pass's scores
     //   "report"                   -> describeReport()
@@ -101,7 +102,7 @@ public:
     // About 30 times a second (the editor's timer).
     void tick();
 
-    // { song, job, guideLevel, open, scores } for the page.
+    // { song, job, guideLevel, backingLevel, open, scores } for the page.
     juce::var describe() const;
 
     //==============================================================================
@@ -171,6 +172,8 @@ public:
     //==============================================================================
     // Looping a phrase (static parts for the tests).
     static constexpr double loopLeadIn = 1.5, loopTail = 0.6; // seconds around the phrase
+    // A take recorded over the song is ended this long after the song's last sound (while the view is open).
+    static constexpr double songEndTail = 1.0;
 
     // One phrase's notes as a song of their own: moved `offset` seconds earlier, played
     // `speed` times as fast and `semitones` higher.
@@ -334,6 +337,7 @@ private:
     analysis::lyrics::Lyrics lyrics; // in the song as it is
     std::vector<Annotation> annotations; // in the song as it is
     float guideLevel = 0.35f;
+    float backingLevel = 1.0f; // the music under you (the song without its voice)
     double visualSyncMs = 0.0; // the notes' picture against the sound
     juce::String takesSeen;     // the takes as last written (or read)
     bool takesReady = false;    // the song's own takes have loaded: from now on changes are written
