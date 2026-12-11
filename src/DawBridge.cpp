@@ -8095,8 +8095,8 @@ void DawBridge::handle (const juce::String& command, const juce::var& args, Comp
         return;
     }
 
-    // "browse" { type? }: pick a project file or folder of either type.
-    if (command == "browse")
+    // "browseProject" { type? }: pick a project file or folder of either type.
+    if (command == "browseProject")
     {
         const auto type = args["type"].toString();
         const auto start = type == "live" ? documents.getChildFile ("MicFX Live") : projectsFolder;

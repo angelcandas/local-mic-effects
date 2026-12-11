@@ -141,7 +141,7 @@ export function createProjects({ isDaw, session, recording }) {
     };
     if (only !== "daw") add("New Live project", "A fresh live sound, kept in a .micfxlive file", () => run("newLive"), only === "live");
     if (only !== "live") add("New DAW project", "A project folder with tracks, clips and a mixer", () => run("new"), only === "daw");
-    add("Open…", "Pick a project from disk", () => run("browse", { type: only ?? "" }));
+    add("Open…", "Pick a project from disk", () => run("browseProject", { type: only ?? "" }));
     const spacer = html("span", "projects-spacer");
     actions.append(spacer);
     const cancel = html("button", "tool", launch ? "Continue without a project" : "Cancel");
