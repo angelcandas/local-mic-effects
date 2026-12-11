@@ -1,7 +1,19 @@
 // Generated from CHANGELOG.md by scripts/changelog.py. Do not edit by hand.
 export const CHANGELOG = {
- "latest": 239,
+ "latest": 241,
  "days": [
+  {
+   "date": "2026-12-11",
+   "entries": [
+    {
+     "title": "Live and DAW are separate projects",
+     "text": "A Live project is your live sound (effects, scenes, macros), saved as a .micfxlive file; a DAW project is its own folder of tracks. One is open at a time: switching between Live and DAW opens a list of the other kind's recent projects and closes the current one. MicFX opens with a list of your recent projects, and the project name in the header brings it back. File > New, Open and Save now work on Live projects too.",
+     "prs": [
+      241
+     ]
+    }
+   ]
+  },
   {
    "date": "2026-11-27",
    "entries": [

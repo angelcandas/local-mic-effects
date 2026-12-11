@@ -5,6 +5,10 @@ What changed in MicFX, newest first, in plain language. The app shows it under
 haven't seen yet. To add an entry for your change, see "Adding entries" in
 `docs/changelog.md`.
 
+## 2026-12-11
+
+- **Live and DAW are separate projects.** A Live project is your live sound (effects, scenes, macros), saved as a .micfxlive file; a DAW project is its own folder of tracks. One is open at a time: switching between Live and DAW opens a list of the other kind's recent projects and closes the current one. MicFX opens with a list of your recent projects, and the project name in the header brings it back. File > New, Open and Save now work on Live projects too. (#241)
+
 ## 2026-11-27
 
 - **Auto Mix mixes like before, Master is back, and runs kept as versions.** Auto Mix puts the voice back up front: the levels learned from engineers' mixes (a lower voice, a set band balance) are now choices under More options, off unless you tick them. Master the song opens the Master panel again, with a Master tab next to Mix, Fit and Clean. Keep as a version saves each Auto Mix run as its own mix version, so you can compare them in the Versions menu and keep the one you like. (#239)
