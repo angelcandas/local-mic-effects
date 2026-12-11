@@ -1407,6 +1407,8 @@ class RecorderBar {
       Object.assign(html("span", "", `Saved ${formatDuration(take.seconds)} take`), { title: take.file }),
     );
 
+    if (take.interrupted) this.status.append(Object.assign(html("span", "", "· stopped with the song"),
+                                                          { title: "A take ends when the song stops or the playhead moves, so it stays lined up with the music" }));
     if (take.dropped) this.status.append(html("span", "warning", "· some audio was dropped"));
 
     const show = html("button", "text-button", "Show");

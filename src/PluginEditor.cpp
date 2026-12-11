@@ -938,17 +938,11 @@ juce::WebBrowserComponent::Options PluginEditor::createOptions()
                        // -> { file, dryFile, seconds, dropped } (the last take; file is "" if none)
                        .withNativeFunction ("stopRecording", [this] (const auto&, auto complete)
                        {
-                           const auto take = processorRef.getRecorder().stop();
-                           auto& multitrack = processorRef.getMultitrack();
-                           multitrack.pause();
-
-                           // Each new take gets its own row, moved earlier by the audio round trip
-                           // so it lines up with the music you heard while singing.
-                           if (take.file.existsAsFile() && take.file != lastTakeOnTimeline && take.seconds > 0.0)
-                           {
-                               lastTakeOnTimeline = take.file;
-                               multitrack.addTake (take.file, take.timelineStart - getRoundTripLatency());
-                           }
+                           // (a take that ended by itself, when the song stopped or jumped, leaves the transport alone)
+                           const auto wasRecording = processorRef.getRecorder().isRecording();
+                           const auto take = finishTake();
+                           if (wasRecording)
+                               processorRef.getMultitrack().pause();
 
                            auto* result = new juce::DynamicObject();
                            result->setProperty ("file", take.file.getFullPathName());
@@ -956,6 +950,7 @@ juce::WebBrowserComponent::Options PluginEditor::createOptions()
                            result->setProperty ("dryFile", take.dryFile.getFullPathName());
                            result->setProperty ("seconds", take.seconds);
                            result->setProperty ("dropped", take.droppedAudio);
+                           result->setProperty ("interrupted", take.interrupted);
                            complete (juce::var (result));
                        })
 
@@ -1170,6 +1165,21 @@ juce::WebBrowserComponent::Options PluginEditor::createOptions()
     return options;
 }
 
+Recorder::Take PluginEditor::finishTake()
+{
+    const auto take = processorRef.getRecorder().stop();
+
+    // Each new take gets its own row, moved earlier by the audio round trip
+    // so it lines up with the music you heard while singing.
+    if (take.file.existsAsFile() && take.file != lastTakeOnTimeline && take.seconds > 0.0)
+    {
+        lastTakeOnTimeline = take.file;
+        processorRef.getMultitrack().addTake (take.file, take.timelineStart - getRoundTripLatency());
+    }
+
+    return take;
+}
+
 void PluginEditor::resized()
 {
     webView->setBounds (getLocalBounds());
@@ -1300,6 +1310,10 @@ void PluginEditor::timerCallback()
     midi->setProperty ("learning", processorRef.getMidiMap().getLearnTarget());
     status->setProperty ("midi", juce::var (midi));
     status->setProperty ("muted", processorRef.outputMuted.load());
+
+    // A take ends when the song stops or the playhead moves: close it and put it on its row now.
+    if (processorRef.getRecorder().wasInterrupted())
+        finishTake();
 
     const auto& recorder = processorRef.getRecorder();
     status->setProperty ("recording", recorder.isRecording() ? recorder.getSeconds() : -1.0);

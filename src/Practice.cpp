@@ -109,6 +109,7 @@ Practice::Practice (PluginProcessor& p, juce::PropertiesFile& s, Emit e, std::fu
     : processor (p), settings (s), emit (std::move (e)), deviceLatency (std::move (latency))
 {
     guideLevel = (float) settings.getDoubleValue ("practice.guideLevel", 0.35);
+    backingLevel = (float) juce::jlimit (0.0, 1.5, settings.getDoubleValue ("practice.backingLevel", 1.0));
     visualSyncMs = settings.getDoubleValue ("practice.visualSyncMs", 0.0);
 
     // The editor closes and opens again (always in a plugin): pick the song up again when
@@ -530,6 +531,12 @@ juce::var Practice::handle (const juce::String& action, const juce::var& options
         settings.setValue ("practice.guideLevel", guideLevel);
         applyGuideLevel();
     }
+    else if (action == "backing")
+    {
+        backingLevel = juce::jlimit (0.0f, 1.5f, (float) options.getProperty ("level", backingLevel));
+        settings.setValue ("practice.backingLevel", backingLevel);
+        applyGuideLevel();
+    }
     else if (action == "sync")
     {
         visualSyncMs = juce::jlimit (-200.0, 200.0, (double) options.getProperty ("ms", visualSyncMs));
@@ -709,7 +716,7 @@ juce::var Practice::handle (const juce::String& action, const juce::var& options
 
 juce::var Practice::describe() const
 {
-    return object ({ { "song", describeSong() }, { "job", describeJob() }, { "guideLevel", guideLevel }, { "visualSync", visualSyncMs }, { "open", viewOpen },
+    return object ({ { "song", describeSong() }, { "job", describeJob() }, { "guideLevel", guideLevel }, { "backingLevel", backingLevel }, { "visualSync", visualSyncMs }, { "open", viewOpen },
                      { "scores", describeScores (true) } });
 }
 
@@ -886,14 +893,23 @@ void Practice::install (const Prepared& prepared)
 
 void Practice::applyGuideLevel()
 {
+    // The guide's and the backing's levels, on whichever of their versions are on the tracks.
     auto& multitrack = processor.getMultitrack();
+    auto guideThere = false, backingThere = backingFile == juce::File();
     for (const auto& track : multitrack.getTracks())
         if (track->file == guideFile || track->id == shift.guideId || track->id == pending.guideId || (loop.active && track->id == loop.guideId))
         {
             multitrack.setTrackGain (track->id, guideLevel);
-            if (track->file == guideFile)
-                guidePending = false;
+            guideThere = guideThere || track->file == guideFile;
         }
+        else if ((backingFile != juce::File() && track->file == backingFile) || track->id == shift.backingId
+                 || track->id == pending.backingId || (loop.active && track->id == loop.backingId))
+        {
+            multitrack.setTrackGain (track->id, backingLevel);
+            backingThere = backingThere || track->file == backingFile;
+        }
+    if (guideThere && backingThere)
+        guidePending = false; // (both have loaded and have their levels)
     applyMutes();
 }
 
@@ -1154,6 +1170,18 @@ void Practice::tick()
     if (lastPosition >= 0.0 && (position < lastPosition - 0.05 || position > lastPosition + 0.75))
         restartFrom (songTime);
     lastPosition = position;
+
+    // A take over the song ends with the song (a moment after its last sound), not when someone
+    // remembers to press Stop: pausing here ends it, as any stop does (Recorder::write).
+    if (playing && processor.getRecorder().isRecording() && ! baseSong.isEmpty())
+    {
+        juce::int64 songEnd = 0;
+        for (const auto& track : multitrack.getTracks())
+            if (! track->isTake)
+                songEnd = juce::jmax (songEnd, track->end());
+        if (songEnd > 0 && multitrack.getPosition() >= songEnd + (juce::int64) (songEndTail * rate))
+            processor.getMultitrack().pause();
+    }
 
     // The song stopped after some singing: the report for the pass.
     if (wasPlaying && ! playing && std::any_of (phraseScores.begin(), phraseScores.end(), [] (const auto& p) { return p.scored; }))
@@ -1584,6 +1612,7 @@ juce::var Practice::describeShift() const
     const auto busy = render != nullptr || shiftLoad != nullptr;
     return object ({ { "speed", shift.speed }, { "semitones", shift.semitones },
                      { "pending", isShiftPending() },
+                     { "live", shift.live && ! isShiftPending() }, // (a better-sounding copy can be asked for: "quality")
                      { "target", isShiftPending() ? object ({ { "speed", shiftLoad != nullptr ? shiftLoad->speed : pending.speed },
                                                               { "semitones", shiftLoad != nullptr ? shiftLoad->semitones : pending.semitones } })
                                                   : juce::var() },

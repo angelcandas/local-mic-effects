@@ -4249,6 +4249,37 @@ namespace
         check (takeId > 0 && rms (withTake, 0, takeStart - blockSize) < 1e-6f && rms (withTake, takeStart + blockSize, takeStart + 10 * blockSize) > 0.01f,
                "the take plays back on its own row at its position");
 
+        // A take ends by itself when the playhead moves or the song stops, so it never runs on out of step.
+        tracks.setTrackMuted (takeId, true);
+        tracks.seek ((juce::int64) (0.25 * sampleRate));
+        tracks.play();
+        recorder.start (folder, false);
+        playSilence (processor, 20);
+        check (recorder.isRecording() && ! recorder.wasInterrupted(), "a take records while the song plays");
+        tracks.seek ((juce::int64) (1.0 * sampleRate));
+        playSilence (processor, 20);
+        check (recorder.wasInterrupted(), "moving the playhead ends the take");
+        const auto jumped = recorder.stop();
+        check (jumped.interrupted && jumped.timelineStart == (juce::int64) (0.25 * sampleRate)
+                   && std::abs (jumped.seconds - 20.0 * blockSize / sampleRate) < 1.5 * blockSize / sampleRate,
+               "it holds only what was sung before the jump (" + juce::String (jumped.seconds, 3) + " s)");
+
+        recorder.start (folder, false);
+        playSilence (processor, 10);
+        tracks.pause();
+        playSilence (processor, 10);
+        const auto paused = recorder.stop();
+        check (paused.interrupted && std::abs (paused.seconds - 10.0 * blockSize / sampleRate) < 1.5 * blockSize / sampleRate,
+               "stopping the song ends the take (" + juce::String (paused.seconds, 3) + " s)");
+
+        // (with the transport never rolling, a take is just a recording: nothing ends it)
+        recorder.start (folder, false);
+        playSilence (processor, 10);
+        tracks.seek (0);
+        playSilence (processor, 10);
+        const auto free = recorder.stop();
+        check (! free.interrupted && std::abs (free.seconds - 20.0 * blockSize / sampleRate) < 1e-6, "a take without the song playing runs until stopped");
+
         tracks.removeTrack (takeId);
         tracks.removeTrack (backingId);
         check (tracks.getTracks().empty() && tracks.getLength() == 0, "removing tracks empties the session");
@@ -12302,7 +12333,62 @@ namespace
         speedTo (1.0, -1.0);
         check (std::abs (practice.getSpeed() - 1.0) < 1e-9 && std::abs (practice.getSemitones() + 1.0) < 1e-9 && multitrack.getTracks().size() == 2,
                "a newer change wins");
+
+        // The backing music has its own level, like the guide voice.
+        {
+            auto* level = new juce::DynamicObject();
+            level->setProperty ("level", 0.5);
+            practice.handle ("backing", juce::var (level));
+            auto* guideLevel = new juce::DynamicObject();
+            guideLevel->setProperty ("level", 0.8);
+            practice.handle ("guide", juce::var (guideLevel));
+            float backingGain = -1.0f, guideGain = -1.0f;
+            for (const auto& t : multitrack.getTracks())
+                (t->file == prepared.guide ? guideGain : backingGain) = t->gain.load();
+            check (std::abs (backingGain - 0.5f) < 1e-6f && std::abs (guideGain - 0.8f) < 1e-6f
+                       && std::abs ((double) practice.describe()["backingLevel"] - 0.5) < 1e-6
+                       && std::abs (settings.getDoubleValue ("practice.backingLevel") - 0.5) < 1e-6,
+                   "the backing's level is set apart from the guide's, and remembered (" + juce::String (backingGain, 2) + ", " + juce::String (guideGain, 2) + ")");
+        }
+
+        // Even a one-semitone change can have the better-sounding copy.
+        check ((bool) practice.describe()["song"]["shift"]["live"], "a small key change says the better copy can be made");
+        practice.handle ("quality", {});
+        check (practice.isShiftRendering() && ! (bool) practice.describe()["song"]["shift"]["live"], "and it's made when asked for");
+        for (int i = 0; i < 3000 && practice.isShiftPending(); ++i)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            practice.tick();
+        }
+        float backingGain = -1.0f;
+        for (const auto& t : multitrack.getTracks())
+            if (! t->muted.load() && t->file != prepared.guide && t->file != prepared.backing && t->name.startsWith ("Backing"))
+                backingGain = t->gain.load();
+        check (! practice.isShiftPending() && std::abs (backingGain - 0.5f) < 1e-6f,
+               "the better copy plays at the backing's level (" + juce::String (backingGain, 2) + ")");
+        speedTo (1.0, 0.0);
         multitrack.pause();
+
+        // A take over the song ends with the song: a moment after its last sound the transport stops.
+        {
+            auto* open = new juce::DynamicObject();
+            open->setProperty ("open", true);
+            practice.handle ("view", juce::var (open));
+            const auto takes = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("micfx-practice-takes-" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));
+            processor.getRecorder().start (takes, false);
+            multitrack.seek (multitrack.getLength() - (juce::int64) (0.5 * sampleRate));
+            multitrack.play();
+            practice.tick();
+            const auto stillPlaying = multitrack.isPlaying();
+            multitrack.seek (multitrack.getLength() + (juce::int64) ((Practice::songEndTail + 0.1) * sampleRate));
+            practice.tick();
+            check (stillPlaying && ! multitrack.isPlaying(), "a take being recorded stops the song a moment after its end");
+            processor.getRecorder().stop();
+            takes.deleteRecursively();
+            open = new juce::DynamicObject();
+            open->setProperty ("open", false);
+            practice.handle ("view", juce::var (open));
+        }
     }
 
     void testPracticeLoops()

@@ -177,6 +177,11 @@ vocal) without splitting.
   red; each phrase gets a score in the strip under the lane, and the pass gets one at the top right.
   Hover a phrase for whether you leaned sharp or flat and came in early or late.
 - **Guide voice** sets how loud the original singer plays under you (all the way down mutes it).
+  **Music** does the same for the backing.
+- A recording made over the song ends by itself when the song stops, when you jump to another place or
+  a loop goes round, and a moment after the song's end: a take always lines up with the music.
+- Any change of key offers a better-sounding copy (it keeps the voice's character and takes a little
+  while; the live change plays meanwhile). Tick "Always make the better version" to stop being asked.
   Click a phrase (in the strip or the lane) to go back and sing it again; **From the top** restarts.
 - A song is prepared once: the stems and the melody are kept in a cache named after the file's contents
   (Application Support/MicFX/Practice), so opening it again is instant.

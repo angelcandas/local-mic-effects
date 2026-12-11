@@ -304,7 +304,9 @@ A knob (CC) moves a value and "picks up" so the sound never jumps. A pedal, pad 
 2. Press play and sing. The target notes scroll past the playhead and your pitch draws over them: **green** within 25 cents, **amber** within 60. Sing in any octave.
 3. Each note is scored as it ends for pitch, timing and steadiness. Each phrase gets a score in the strip, and the pass gets a score at the top right. Hover a phrase to see whether you leaned sharp or flat, early or late.
 
-- **Guide voice** sets how loud the original singer plays under you. Click a phrase to go back and sing it again. **From the top** restarts.
+- **Guide voice** sets how loud the original singer plays under you, and **Music** how loud the backing plays. Click a phrase to go back and sing it again. **From the top** restarts.
+- A recording made over the song ends by itself when the song stops, when you jump to another place, when a loop goes round and a moment after the song's end, so a take always lines up with the music. What you had sung is kept.
+- Every change of key offers a better-sounding copy that keeps the voice's character. It takes a little while to prepare and the live change plays meanwhile. Tick **Always make the better version** to stop being asked; the chip next to Key shows **Better sound**, **Preparing…** or **✓ Best sound**.
 - A song is prepared only once (kept in `Application Support/MicFX/Practice`), so opening it again is instant.
 - Timing is measured against what you hear: your interface's latency is removed.
 
