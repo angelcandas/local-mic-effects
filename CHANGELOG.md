@@ -7,6 +7,7 @@ haven't seen yet. To add an entry for your change, see "Adding entries" in
 
 ## 2026-12-11
 
+- **Practice has its own transport, a tidier top bar and a Takes drawer.** Play, previous and next phrase, Loop phrase and Record now sit right under the notes, with a bar to click through the song and keys for all of it (arrows for phrases, P to loop, G for the guide, minus and plus for speed, T for takes). The top bar keeps only Key, Speed, Guide and Music; the rest moved into a Song menu and a settings button. Your recordings open in a Takes drawer to listen, review, mute or remove, so the notes keep their height however many takes you make. (#242)
 - **Practice: takes that end with the song, a Music level, better sound for every key change.** A recording now ends by itself when the song stops, when you jump to another place or a loop goes round, and a moment after the song's end in Practice, so a take always lines up with the music; what you had sung is kept. Practice has a Music slider next to Guide voice for the backing's level. Every change of key, even one semitone, offers the better-sounding copy, with a tick to always make it and a chip by the key that shows when it's ready. (#240)
 
 ## 2026-11-27

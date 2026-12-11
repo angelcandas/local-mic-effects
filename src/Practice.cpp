@@ -742,7 +742,7 @@ juce::var Practice::describeSong() const
 
     return object ({ { "name", songName }, { "file", source.getFullPathName() }, { "notes", notes }, { "phrases", phrases },
                      { "lowest", round2 (song.getLowest()) }, { "highest", round2 (song.getHighest()) },
-                     { "hasBacking", backingFile != juce::File() }, { "edited", isMelodyEdited() }, { "key", songKey },
+                     { "hasBacking", backingFile != juce::File() }, { "seconds", round3 (getSongSeconds()) }, { "edited", isMelodyEdited() }, { "key", songKey },
                      { "shift", describeShift() }, { "lyrics", describeLyrics() }, { "annotations", describeAnnotations() },
                      { "sections", describeSections() },
                      { "loop", loop.active ? object ({ { "phrase", loop.phrase }, { "lastPhrase", loop.lastPhrase }, { "section", loop.section },
@@ -889,6 +889,17 @@ void Practice::install (const Prepared& prepared)
     settings.setValue ("practice.backing", backingFile.getFullPathName());
     settings.setValue ("practice.source", source.getFullPathName());
     settings.setValue ("practice.name", songName);
+}
+
+// How long the song is as it plays now (its own rows, not the takes over it).
+double Practice::getSongSeconds() const
+{
+    const auto& multitrack = processor.getMultitrack();
+    juce::int64 end = 0;
+    for (const auto& track : multitrack.getTracks())
+        if (! track->isTake && ! track->muted.load())
+            end = juce::jmax (end, track->end());
+    return (double) end / juce::jmax (1.0, multitrack.getSampleRate());
 }
 
 void Practice::applyGuideLevel()
@@ -1222,7 +1233,7 @@ void Practice::tick()
 
     // The backing's chord here (Multitrack listens to it for the harmonies), for the chord chip.
     emit ("practicePitch", object ({ { "time", round3 (displayTime) }, { "playing", playing }, { "midi", round2 (lastMidi) },
-                                     { "frames", trail }, { "chord", processor.getMultitrack().getBackingChord (multitrack.getPosition()).getName() } }));
+                                     { "frames", trail }, { "seconds", round3 (getSongSeconds()) }, { "chord", processor.getMultitrack().getBackingChord (multitrack.getPosition()).getName() } }));
 }
 
 //==============================================================================

@@ -67,8 +67,14 @@ export const scoreClass = (score) => (score >= 80 ? "is-good" : score >= 55 ? "i
 // `sung` moved by whole octaves to the nearest one to `target`.
 export const foldToOctave = (sung, target) => (sung > 0 && target > 0 ? sung - 12 * Math.round((sung - target) / 12) : sung);
 
+const backend0 = window.__JUCE__.backend;
+const setTrack = Juce.getNativeFunction("setTrack");
+const removeTrack = Juce.getNativeFunction("removeTrack");
+const typing = (event) => /^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName ?? "") && event.target.type !== "range" && event.target.type !== "checkbox";
+
 export class PracticeView {
-  constructor({ section, toggle, workspace }) {
+  constructor({ section, toggle, workspace, recorder }) {
+    this.recorder = recorder; // the Live recorder bar (its Record button is hidden while Practice shows)
     this.section = section;
     this.toggle = toggle;
     this.workspace = workspace;
@@ -103,9 +109,13 @@ export class PracticeView {
     this.stage.addEventListener("contextmenu", (event) => { if (this.song && !event.defaultPrevented) this.labels.openFor(event); });
 
     toggle.addEventListener("click", () => this.show(!this.open));
+    document.addEventListener("pointerdown", (event) => { if (!event.target.closest?.(".practice-menu")) this.closeMenus(); });
+    document.addEventListener("keydown", (event) => this.onKey(event));
+    backend0.addEventListener("tracks", () => this.refreshTakes());
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && this.open && !event.defaultPrevented && !/^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName ?? "")) {
         if (this.noteEditor.open) return;
+        if ((this.menus ?? []).some((m) => !m.pop.hidden)) { this.closeMenus(); return; }
         if (!this.labels.pop.hidden) this.labels.closePop();
         else if (this.review.open) this.review.show(false);
         else this.show(false);
@@ -164,7 +174,7 @@ export class PracticeView {
       this.guideValue.textContent = level <= 0 ? "Off" : `${Math.round(level * 100)}%`;
       practice("guide", { level });
     });
-    guide.append(html("span", "", "Guide voice"), this.guideSlider, this.guideValue);
+    guide.append(html("span", "", "Guide"), this.guideSlider, this.guideValue);
 
     // The music under you (the song without its voice).
     const backing = html("label", "practice-guide practice-backing");
@@ -208,7 +218,7 @@ export class PracticeView {
     this.centsSelect.addEventListener("change", () => this.onSpeedChange());
     // The better-sounding copy of a key change: offered for every change (see askQuality), and here afterwards.
     this.qualityMode = "ask"; // or "always": made without asking
-    Juce.getNativeFunction("uiPref")("practiceQuality").then((v) => { if (v === "always") this.qualityMode = "always"; }).catch(() => {});
+    Juce.getNativeFunction("uiPref")("practiceQuality").then((v) => { if (v === "always") { this.qualityMode = "always"; if (this.qualityAlways) this.qualityAlways.checked = true; } }).catch(() => {});
     this.qualityButton = Object.assign(html("button", "text-button practice-quality", "Better sound"), { type: "button" });
     this.qualityButton.hidden = true;
     this.qualityButton.addEventListener("click", () => {
@@ -217,7 +227,8 @@ export class PracticeView {
     });
     keyLabel.append(html("span", "", "Key"), this.keySelect, this.centsSelect, this.qualityButton);
 
-    const restart = Object.assign(html("button", "tool practice-restart", "From the top"), { type: "button", title: "Back to the start and play" });
+    const restart = Object.assign(html("button", "tool practice-restart practice-strip-button", "⏮"), { type: "button", title: "From the top: back to the start and play (Home)" });
+    restart.setAttribute("aria-label", "From the top");
     restart.addEventListener("click", () => this.startFromTop());
 
     // A count-in before the song starts, so you can take a breath and think of the first note.
@@ -254,11 +265,93 @@ export class PracticeView {
     this.passLabel = html("div", "practice-pass");
     this.passLabel.append(html("span", "practice-pass-value", "–"), html("small", "", "this pass"));
 
-    this.exitButton = Object.assign(html("button", "tool practice-exit", "✕ Exit practice"),
+    this.exitButton = Object.assign(html("button", "tool practice-exit", "✕"),
                                     { type: "button", title: "Leave Practice and go back to the Live view (Esc)" });
+    this.exitButton.setAttribute("aria-label", "Exit practice");
     this.exitButton.addEventListener("click", () => this.show(false));
 
-    bar.append(title, this.openButton, this.voiceButton, this.libraryButton, this.lyricsButton, this.labelsButton, this.notesButton, guide, backing, sync, speedLabel, keyLabel, countLabel, restart, this.reportButton, this.reviewButton, this.passLabel, this.exitButton);
+    // The song's own things (open, lyrics, notes, labels) in one menu; the set-up controls in another.
+    this.menus = [];
+    const menu = (label, title, items, className = "") => {
+      const wrap = html("span", `practice-menu ${className}`);
+      const button = Object.assign(html("button", "tool practice-menu-button", label), { type: "button", title });
+      button.setAttribute("aria-haspopup", "true");
+      button.setAttribute("aria-expanded", "false");
+      const pop = html("div", "practice-pop");
+      pop.hidden = true;
+      pop.append(...items);
+      button.addEventListener("click", () => {
+        const on = pop.hidden;
+        this.closeMenus();
+        pop.hidden = !on;
+        button.setAttribute("aria-expanded", String(on));
+      });
+      wrap.append(button, pop);
+      this.menus.push({ button, pop });
+      return { wrap, button, pop };
+    };
+    const openInDaw = Object.assign(html("button", "text-button practice-library-button", "Open in DAW"),
+                                    { type: "button", title: "Take this song (backing, guide, your takes and the notes to sing) to the DAW" });
+    openInDaw.addEventListener("click", () => document.querySelector(".studio .open-in-daw")?.click());
+    const songMenu = menu("Song ▾", "Open a song, its lyrics, notes and labels",
+                          [this.openButton, this.voiceButton, this.libraryButton, this.lyricsButton, this.notesButton, this.labelsButton, openInDaw], "practice-song-menu");
+    // (choosing something closes the menu)
+    songMenu.pop.addEventListener("click", (event) => { if (event.target.closest("button")) this.closeMenus(); });
+    this.songMenuButton = songMenu.button;
+
+    // Settings: what is set once and left.
+    const alwaysLabel = html("label", "practice-quality-always");
+    alwaysLabel.title = "A key change plays at once with a quick live change; the better-sounding copy keeps the voice's character and takes a little while";
+    this.qualityAlways = Object.assign(document.createElement("input"), { type: "checkbox" });
+    this.qualityAlways.addEventListener("change", () => this.setQualityMode(this.qualityAlways.checked ? "always" : "ask"));
+    alwaysLabel.append(this.qualityAlways, html("span", "", "Always make the better-sounding key change"));
+    const tracksLabel = html("label", "practice-quality-always");
+    tracksLabel.title = "Show the Live track list and recorder under Practice (levels and mutes of every row)";
+    const showTracks = Object.assign(document.createElement("input"), { type: "checkbox" });
+    showTracks.addEventListener("change", () => document.body.classList.toggle("practice-shows-tracks", showTracks.checked));
+    tracksLabel.append(showTracks, html("span", "", "Show the Live tracks below"));
+    const settingsMenu = menu("⚙", "Settings: count-in, picture sync, key change quality, the Live tracks", [countLabel, sync, alwaysLabel, tracksLabel], "practice-settings-menu");
+
+    settingsMenu.button.setAttribute("aria-label", "Settings");
+    const mix = html("div", "practice-mix");
+    mix.append(keyLabel, speedLabel, guide, backing);
+    const right = html("div", "practice-bar-right");
+    right.append(this.passLabel, this.reportButton, settingsMenu.wrap, this.exitButton);
+    bar.append(title, songMenu.wrap, mix, right);
+
+    // The transport: play, phrases, record, where you are, and the takes.
+    this.transportState = { position: 0, length: 0, playing: false };
+    this.recordingSeconds = -1;
+    const stripButton = (text, title, label, onClick, className = "") => {
+      const button = Object.assign(html("button", `tool practice-strip-button ${className}`, text), { type: "button", title });
+      button.setAttribute("aria-label", label);
+      button.addEventListener("click", onClick);
+      return button;
+    };
+    this.strip = html("div", "practice-strip");
+    const previous = stripButton("◀", "Previous phrase, or back to the start of this one (←)", "Previous phrase", () => this.stepPhrase(-1));
+    this.playButton = stripButton("▶", "Play or pause (Space)", "Play", () => transport(this.transportState.playing ? "pause" : "play"), "practice-play");
+    const next = stripButton("▶▏", "Next phrase (→)", "Next phrase", () => this.stepPhrase(1));
+    this.loopButton = stripButton("Loop phrase", "Loop the phrase at the playhead, or go back to the whole song (P)", "Loop phrase", () => this.toggleLoop(), "practice-strip-text");
+    this.recordButton = stripButton("", "Record a take over the song (R). It ends by itself when the song stops or you jump", "Record", () => this.toggleRecord(), "practice-record");
+    this.recordButton.append(html("span", "practice-record-dot"), html("span", "practice-record-label", "Record"));
+    this.timeLabel = html("span", "practice-time", "0:00.0 / 0:00.0");
+    this.scrub = html("div", "practice-scrub");
+    this.scrub.title = "Click to go there";
+    this.scrubFill = html("div", "practice-scrub-fill");
+    this.scrub.append(this.scrubFill);
+    this.scrub.addEventListener("pointerdown", (event) => {
+      if (!this.song || !(this.transportState.length > 0)) return;
+      const box = this.scrub.getBoundingClientRect();
+      transport("seek", clamp((event.clientX - box.left) / box.width) * this.transportState.length);
+    });
+    this.takesButton = stripButton("Takes", "Your recordings over this song: listen, review, mute or remove them (T)", "Takes", () => this.toggleTakes(), "practice-strip-text");
+    this.strip.append(restart, previous, this.playButton, next, this.loopButton, this.recordButton, this.timeLabel, this.scrub, this.takesButton);
+
+    // The takes: a drawer, closed until asked for, so the lane keeps its height.
+    this.takes = [];
+    this.takesDrawer = html("div", "practice-takes");
+    this.takesDrawer.hidden = true;
 
     // Songs prepared before.
     this.library = html("div", "practice-library");
@@ -369,7 +462,7 @@ export class PracticeView {
     // (keys can't reach the controls behind it)
     this.overlay.addEventListener("keydown", (event) => { if (event.key === "Escape") practice("cancel"); event.stopPropagation(); });
 
-    s.append(bar, this.library, this.lyricsEditor, this.loopBar, this.progress, this.stage, this.karaoke, this.sectionStrip, this.phraseStrip, this.message, this.overlay);
+    s.append(bar, this.library, this.lyricsEditor, this.loopBar, this.progress, this.stage, this.karaoke, this.strip, this.takesDrawer, this.sectionStrip, this.phraseStrip, this.message, this.overlay);
   }
 
   async onSpeedChange() {
@@ -387,6 +480,167 @@ export class PracticeView {
       try { await changed; } catch { return; }
       if (this.loopKey === key) practice("quality");
     } else this.askQuality();
+  }
+
+  closeMenus() {
+    for (const { button, pop } of this.menus ?? []) {
+      pop.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  setQualityMode(mode) {
+    if (this.qualityAlways) this.qualityAlways.checked = mode === "always";
+    if (mode === this.qualityMode) return;
+    this.qualityMode = mode;
+    Juce.getNativeFunction("uiPref")("practiceQuality", mode);
+  }
+
+  //==============================================================================
+  // The transport strip.
+
+  // From the "meters" event: the transport and how long the recorder has run (-1: not recording).
+  onTransport(state, recording) {
+    if (!state) return;
+    this.transportState = state;
+    if (!this.open) { this.recordingSeconds = recording ?? -1; return; }
+    const playing = Boolean(state.playing);
+    if (this.playButton.dataset.playing !== String(playing)) {
+      this.playButton.dataset.playing = String(playing);
+      this.playButton.textContent = playing ? "⏸" : "▶";
+      this.playButton.setAttribute("aria-label", playing ? "Pause" : "Play");
+    }
+    const length = this.songLength();
+    this.timeLabel.textContent = `${formatDuration(state.position ?? 0)} / ${formatDuration(length)}`;
+    this.scrubFill.style.width = `${clamp(length > 0 ? (state.position ?? 0) / length : 0) * 100}%`;
+
+    const was = this.recordingSeconds >= 0, now = (recording ?? -1) >= 0;
+    this.recordingSeconds = recording ?? -1;
+    if (was !== now || this.recordButton.dataset.on === undefined) {
+      this.recordButton.dataset.on = String(now);
+      this.recordButton.classList.toggle("is-recording", now);
+      this.recordButton.setAttribute("aria-pressed", String(now));
+      if (was && !now && this.song) {
+        this.setMessage("Take saved. Open Takes to listen to it or review it.");
+        setTimeout(() => this.refreshTakes(), 400);
+      }
+    }
+    this.recordButton.querySelector(".practice-record-label").textContent = now ? `Stop ${formatDuration(this.recordingSeconds)}` : "Record";
+  }
+
+  // The song's length as it plays now (takes can run past it; the song's own rows decide).
+  songLength() {
+    return this.songSeconds > 0 ? this.songSeconds : this.song?.seconds > 0 ? this.song.seconds : this.transportState.length ?? 0;
+  }
+
+  async toggleRecord() {
+    if (!this.recorder) return;
+    await this.recorder.toggle();
+    const status = this.recorder.status;
+    if (status?.classList.contains("is-error")) this.setMessage(status.textContent, true);
+  }
+
+  // The phrase at (or just before) the playhead.
+  phraseNow() {
+    const phrases = this.song?.phrases ?? [];
+    const t = this.now();
+    let at = -1;
+    phrases.forEach((p, i) => { if (p.start - 1.6 <= t) at = i; });
+    return at;
+  }
+
+  stepPhrase(by) {
+    const phrases = this.song?.phrases ?? [];
+    if (!phrases.length) return;
+    const at = this.phraseNow();
+    let to = at + by;
+    // (back: first to the start of the phrase being sung, then to the one before)
+    if (by < 0 && at >= 0 && this.now() > phrases[at].start + 1.0) to = at;
+    to = Math.max(0, Math.min(phrases.length - 1, to));
+    this.goTo(Math.max(0, phrases[to].start - 1.5));
+  }
+
+  toggleLoop() {
+    if (!this.song) return;
+    if (this.song.loop) practice("unloop");
+    else this.loopPhrase(Math.max(0, this.phraseNow()));
+  }
+
+  stepSpeed(by) {
+    if (!this.song) return;
+    const at = SPEEDS.indexOf(nearestSpeed(this.loopSpeed));
+    const to = Math.max(0, Math.min(SPEEDS.length - 1, at + by));
+    if (to === at) return;
+    this.speedSelect.value = String(SPEEDS[to]);
+    this.onSpeedChange();
+  }
+
+  toggleGuide() {
+    const level = Number(this.guideSlider.value);
+    if (level > 0) this.guideBefore = level;
+    this.guideSlider.value = String(level > 0 ? 0 : this.guideBefore ?? 35);
+    this.guideSlider.dispatchEvent(new Event("input"));
+  }
+
+  onKey(event) {
+    if (!this.open || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || typing(event)) return;
+    if (this.noteEditor.open || this.review.open || !this.overlay.hidden || this.qualityDialog || !this.lyricsEditor.hidden) return;
+    const actions = {
+      ArrowLeft: () => this.stepPhrase(-1), ArrowRight: () => this.stepPhrase(1), Home: () => this.startFromTop(),
+      p: () => this.toggleLoop(), g: () => this.toggleGuide(), t: () => this.toggleTakes(),
+      "-": () => this.stepSpeed(-1), "+": () => this.stepSpeed(1), "=": () => this.stepSpeed(1),
+    };
+    const action = actions[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+    if (!action || !this.song) return;
+    event.preventDefault();
+    event.target.blur?.();
+    action();
+  }
+
+  //==============================================================================
+  // The takes drawer.
+  toggleTakes(on = this.takesDrawer.hidden) {
+    this.takesDrawer.hidden = !on;
+    this.takesButton.classList.toggle("is-on", on);
+    if (on) this.refreshTakes();
+  }
+
+  async refreshTakes() {
+    if (!this.open) return;
+    let takes = [];
+    try { takes = (await practice("takes")) ?? []; } catch { /* no engine */ }
+    this.takes = takes;
+    this.takesButton.textContent = takes.length ? `Takes (${takes.length})` : "Takes";
+    if (this.takesDrawer.hidden) return;
+    const drawer = this.takesDrawer;
+    drawer.replaceChildren();
+    if (!takes.length) {
+      drawer.append(html("p", "practice-library-empty", "No takes yet. Press Record (R) and sing: a take ends by itself when the song stops, and lands here."));
+      return;
+    }
+    takes.forEach((take, i) => {
+      const row = html("div", `practice-take${take.muted ? " is-muted" : ""}`);
+      const text = html("div", "practice-library-text");
+      const shift = describeShift(take);
+      text.append(html("strong", "", `Take ${i + 1}`),
+                  html("small", "", [`from ${formatDuration(take.start)}`, formatDuration(take.seconds), ...shift, take.muted ? "muted" : ""].filter(Boolean).join(" · ")));
+      const button = (label, title, onClick, className = "tool") => {
+        const b = Object.assign(html("button", className, label), { type: "button", title });
+        b.addEventListener("click", onClick);
+        return b;
+      };
+      const listen = button("Listen", "Play the song from where this take starts, with the take heard", async () => {
+        if (take.muted) await setTrack(take.id, { muted: false });
+        this.goTo(Math.max(0, take.start));
+      }, "tool is-accent");
+      const review = button("Review", "Your pitch over the song's notes, with where to focus", () => this.review.show(true, take.id));
+      const mute = button(take.muted ? "Unmute" : "Mute", "Whether this take is heard when the song plays",
+                          async () => { await setTrack(take.id, { muted: !take.muted }); this.refreshTakes(); }, "text-button");
+      const remove = button("Remove", "Take it off this song (the recorded file stays in your recordings folder)",
+                            async () => { await removeTrack(take.id); this.refreshTakes(); }, "text-button");
+      row.append(text, listen, review, mute, remove);
+      drawer.append(row);
+    });
   }
 
   // `settings`: opened from the "Best sound" chip, to change the "always" choice.
@@ -414,11 +668,7 @@ export class PracticeView {
     const close = () => {
       dialog.remove();
       if (this.qualityDialog === dialog) this.qualityDialog = null;
-      const mode = always.checked ? "always" : "ask";
-      if (mode !== this.qualityMode) {
-        this.qualityMode = mode;
-        Juce.getNativeFunction("uiPref")("practiceQuality", mode);
-      }
+      this.setQualityMode(always.checked ? "always" : "ask");
     };
     keep.addEventListener("click", () => { always.checked = false; close(); });
     render.addEventListener("click", () => { close(); if (!settings) practice("quality"); });
@@ -484,8 +734,9 @@ export class PracticeView {
     document.body.classList.toggle("is-practice", on);
     practice("view", { open: on }).then((state) => this.applyState(state)).catch(() => {});
     if (remember) Juce.getNativeFunction("uiPref")("practiceShown", on ? "1" : "0");
-    if (on) this.draw();
+    if (on) { this.draw(); this.refreshTakes(); }
     else if (this.review.open) this.review.show(false);
+    if (!on) this.closeMenus();
   }
 
   //==============================================================================
@@ -667,6 +918,8 @@ export class PracticeView {
     const shift = this.song?.shift;
     const whole = !loop && shift && (Math.abs(shift.speed - 1) > 0.001 || Math.abs(shift.semitones) > 0.004);
     this.loopBar.hidden = !loop;
+    this.loopButton.textContent = loop ? "Whole song" : "Loop phrase";
+    this.loopButton.classList.toggle("is-on", Boolean(loop));
     this.section.classList.toggle("is-looping", Boolean(loop));
     this.speedSelect.disabled = this.keySelect.disabled = this.centsSelect.disabled = !this.song;
     this.backingSlider.disabled = Boolean(this.song) && !this.song.hasBacking; // (a voice on its own has no music)
@@ -829,6 +1082,7 @@ export class PracticeView {
   onPitch(event) {
     this.clock = { time: event.time, playing: event.playing, at: performance.now() };
     this.midiNow = event.midi;
+    if (typeof event.seconds === "number") this.songSeconds = event.seconds; // (the song's own length, without the takes)
     const chord = event.chord ?? "";
     if (this.chordChip.textContent !== chord) this.chordChip.textContent = chord;
     this.chordChip.hidden = !chord;

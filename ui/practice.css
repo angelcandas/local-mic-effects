@@ -302,3 +302,46 @@ body.is-daw .practice-toggle, body.is-daw .practice {
 .practice-quality:disabled { color: var(--muted); cursor: default; }
 .practice-quality-always { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .practice-quality-always input { accent-color: var(--accent); }
+
+/* Practice owns the screen: the Live track panel rests unless asked for, the bar is three fixed groups,
+   and the transport strip sits under the lane. */
+body.is-practice:not(.practice-shows-tracks) .studio { display: none; }
+.practice-bar { flex-wrap: nowrap; }
+.practice-title { flex: 1 1 90px; }
+.practice-mix { display: flex; align-items: center; gap: 14px; flex: none; }
+.practice-bar-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.practice-menu { position: relative; flex: none; }
+.practice-pop { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+                min-width: 200px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel-raised, var(--panel));
+                box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+.practice-pop[hidden] { display: none; }
+.practice-settings-menu .practice-pop { left: auto; right: 0; min-width: 300px; gap: 10px; padding: 12px; }
+.practice-pop > button { text-align: left; padding: 6px 8px; border-radius: 6px; white-space: nowrap; }
+.practice-pop > button.text-button:hover { background: rgba(255, 255, 255, 0.06); }
+.practice-pop .practice-speed, .practice-pop .practice-guide { justify-content: space-between; }
+
+.practice-strip { display: flex; align-items: center; gap: 8px; }
+.practice-strip-button { min-width: 38px; height: 34px; padding: 0 10px; font-size: 13px; }
+.practice-strip-text { font-size: 12px; white-space: nowrap; }
+.practice-play { min-width: 56px; height: 40px; font-size: 17px; border-color: var(--accent); color: var(--text); }
+.practice-record { display: inline-flex; align-items: center; gap: 7px; min-width: 96px; font-size: 12px; font-weight: 600; }
+.practice-record-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--hot, #ff5d73); }
+.practice-record.is-recording { border-color: var(--hot, #ff5d73); color: var(--hot, #ff5d73); }
+.practice-record.is-recording .practice-record-dot { border-radius: 2px; animation: practice-rec 1s steps(2) infinite; }
+@keyframes practice-rec { 50% { opacity: 0.35; } }
+.practice-time { min-width: 118px; font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.practice-scrub { position: relative; flex: 1; height: 10px; border-radius: 5px; background: #080a0e; border: 1px solid var(--line); cursor: pointer; overflow: hidden; }
+.practice-scrub-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.practice-strip .is-on { border-color: var(--line-strong); color: var(--text); }
+
+.practice-takes { display: flex; flex-direction: column; gap: 4px; max-height: 170px; overflow-y: auto; padding: 8px;
+                  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.practice-takes[hidden] { display: none; }
+.practice-take { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+.practice-take .practice-library-text { flex: 1; min-width: 0; }
+.practice-take.is-muted strong { color: var(--muted); }
+@media (max-width: 1180px) {
+  .practice-mix { gap: 8px; }
+  .practice-guide input { width: 64px; }
+  .practice-guide-value { min-width: 30px; }
+}

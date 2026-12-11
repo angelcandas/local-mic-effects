@@ -178,6 +178,8 @@ vocal) without splitting.
   Hover a phrase for whether you leaned sharp or flat and came in early or late.
 - **Guide voice** sets how loud the original singer plays under you (all the way down mutes it).
   **Music** does the same for the backing.
+- Practice has its own transport under the notes: play, previous and next phrase, **Loop phrase**, **Record**, the time and a bar to click to move through the song. Keys: **Space** play, **R** record, **← →** phrases, **Home** from the top, **P** loop the phrase, **G** guide on or off, **− +** speed, **T** takes. The Live track list rests while Practice shows (Settings ⚙ > Show the Live tracks below brings it back).
+- **Takes** opens your recordings over the song: listen, review, mute or remove each one. **Song ▾** holds Open song, Voice only, Library, Lyrics, Edit notes, Labels and Open in DAW; **⚙** holds the count-in, picture sync and the key change quality choice.
 - A recording made over the song ends by itself when the song stops, when you jump to another place or
   a loop goes round, and a moment after the song's end: a take always lines up with the music.
 - Any change of key offers a better-sounding copy (it keeps the voice's character and takes a little
